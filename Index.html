@@ -1,0 +1,400 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IT Support Knowledge Base</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #f1f5f9;
+  color: #233044;
+}
+
+header {
+  background: #123b68;
+  color: white;
+  padding: 24px;
+  text-align: center;
+}
+
+.container {
+  max-width: 1000px;
+  margin: auto;
+  padding: 18px;
+}
+
+.card {
+  background: white;
+  padding: 20px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px #0001;
+}
+
+h2 { color: #123b68; }
+
+input, select, textarea {
+  width: 100%;
+  padding: 12px;
+  margin: 7px 0 15px;
+  border: 1px solid #ccd5e0;
+  border-radius: 7px;
+  font: inherit;
+}
+
+textarea { min-height: 90px; }
+
+button {
+  background: #1769aa;
+  color: white;
+  padding: 11px 16px;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+  margin: 4px;
+}
+
+button:hover { background: #104c7c; }
+
+.delete { background: #c0392b; }
+.secondary { background: #536579; }
+
+.record {
+  border: 1px solid #dce3ec;
+  border-radius: 9px;
+  padding: 14px;
+  margin: 10px 0;
+  cursor: pointer;
+}
+
+.record:hover { background: #f0f6ff; }
+
+.success { color: #16834d; font-weight: bold; }
+.pending { color: #b7791f; font-weight: bold; }
+
+small { color: #64748b; }
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>IT Support Knowledge Base</h1>
+  <p>Record, manage and retrieve troubleshooting solutions</p>
+</header>
+
+<main class="container">
+
+<section class="card">
+  <h2>Save a New IT Issue</h2>
+
+  <form id="issueForm">
+
+    <label>Issue Title</label>
+    <input id="title" required
+      placeholder="Example: Computer running slowly">
+
+    <label>Category</label>
+    <select id="category">
+      <option>Computer</option>
+      <option>Printer</option>
+      <option>FMIS Login</option>
+      <option>Network</option>
+      <option>Software</option>
+      <option>Hardware</option>
+      <option>Other</option>
+    </select>
+
+    <label>Date</label>
+    <input id="date" type="date" required>
+
+    <label>Error Message</label>
+    <textarea id="error"
+      placeholder="What error did the user experience?"></textarea>
+
+    <label>Identified Cause</label>
+    <textarea id="cause"
+      placeholder="What caused the problem?"></textarea>
+
+    <label>Troubleshooting Steps</label>
+    <textarea id="steps" required
+      placeholder="Write each step you applied..."></textarea>
+
+    <label>Final Result</label>
+    <textarea id="result"
+      placeholder="What happened after troubleshooting?"></textarea>
+
+    <label>Status</label>
+    <select id="status">
+      <option value="Pending">Pending</option>
+      <option value="Successful">Successfully Resolved</option>
+      <option value="Unresolved">Unresolved</option>
+    </select>
+
+    <label>Upload Log File (.txt, .log, .csv)</label>
+    <input id="logFile" type="file"
+      accept=".txt,.log,.csv">
+
+    <button type="submit">Save IT Record</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Previous IT Issues</h2>
+
+  <input id="search" type="search"
+    placeholder="Search issues, errors or solutions...">
+
+  <select id="filter">
+    <option value="All">All Records</option>
+    <option value="Successful">Successfully Resolved</option>
+    <option value="Pending">Pending</option>
+    <option value="Unresolved">Unresolved</option>
+  </select>
+
+  <div id="records">Loading records...</div>
+</section>
+
+<section class="card" id="details" hidden>
+  <h2>Issue Details</h2>
+  <div id="detailContent"></div>
+  <button class="secondary" onclick="closeDetails()">
+    Close Details
+  </button>
+  <button id="deleteButton" class="delete">
+    Delete Record
+  </button>
+</section>
+
+<section class="card">
+  <h2>Backup Your Records</h2>
+  <p>Download your saved records to keep a backup.</p>
+  <button onclick="backupRecords()">Export Backup</button>
+</section>
+
+</main>
+
+<script>
+const DB_NAME = "ITSupportDatabase";
+const STORE = "issues";
+
+let db;
+let selectedId = null;
+let recordsCache = [];
+
+const request = indexedDB.open(DB_NAME, 1);
+
+request.onupgradeneeded = function(event) {
+  db = event.target.result;
+
+  if (!db.objectStoreNames.contains(STORE)) {
+    db.createObjectStore(STORE, {
+      keyPath: "id",
+      autoIncrement: true
+    });
+  }
+};
+
+request.onsuccess = function(event) {
+  db = event.target.result;
+  loadRecords();
+};
+
+request.onerror = function() {
+  alert("Could not open the database.");
+};
+
+document.getElementById("date").value =
+  new Date().toISOString().slice(0, 10);
+
+document.getElementById("issueForm")
+.addEventListener("submit", async function(event) {
+  event.preventDefault();
+
+  const file = document.getElementById("logFile").files[0];
+
+  if (file && file.size > 2 * 1024 * 1024) {
+    alert("Please choose a log file smaller than 2 MB.");
+    return;
+  }
+
+  let fileText = "";
+
+  if (file) {
+    fileText = await file.text();
+  }
+
+  const record = {
+    title: document.getElementById("title").value.trim(),
+    category: document.getElementById("category").value,
+    date: document.getElementById("date").value,
+    error: document.getElementById("error").value,
+    cause: document.getElementById("cause").value,
+    steps: document.getElementById("steps").value,
+    result: document.getElementById("result").value,
+    status: document.getElementById("status").value,
+    fileName: file ? file.name : "",
+    fileText: fileText,
+    savedAt: new Date().toISOString()
+  };
+
+  const transaction = db.transaction(STORE, "readwrite");
+
+  transaction.objectStore(STORE).add(record);
+
+  transaction.oncomplete = function() {
+    alert("IT issue saved successfully!");
+    document.getElementById("issueForm").reset();
+    document.getElementById("date").value =
+      new Date().toISOString().slice(0, 10);
+    loadRecords();
+  };
+
+  transaction.onerror = function() {
+    alert("Could not save the record.");
+  };
+});
+
+function loadRecords() {
+  const transaction = db.transaction(STORE, "readonly");
+  const request = transaction.objectStore(STORE).getAll();
+
+  request.onsuccess = function() {
+    recordsCache = request.result.reverse();
+    displayRecords();
+  };
+}
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, function(char) {
+    return {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    }[char];
+  });
+}
+
+function displayRecords() {
+  const search = document.getElementById("search")
+    .value.toLowerCase();
+
+  const filter = document.getElementById("filter").value;
+
+  const filtered = recordsCache.filter(item => {
+    const content = [
+      item.title, item.category, item.error,
+      item.cause, item.steps, item.result, item.fileText
+    ].join(" ").toLowerCase();
+
+    return content.includes(search) &&
+      (filter === "All" || item.status === filter);
+  });
+
+  const area = document.getElementById("records");
+
+  if (filtered.length === 0) {
+    area.textContent = "No matching records found.";
+    return;
+  }
+
+  area.innerHTML = filtered.map(item => `
+    <div class="record" data-id="${item.id}">
+      <strong>${escapeHTML(item.title)}</strong>
+      <br>
+      <small>${escapeHTML(item.category)} |
+      ${escapeHTML(item.date)}</small>
+      <p class="${item.status === "Successful" ? "success" :
+        item.status === "Pending" ? "pending" : ""}">
+        ${escapeHTML(item.status)}
+      </p>
+      <small>Click to read troubleshooting details</small>
+    </div>
+  `).join("");
+
+  area.querySelectorAll(".record").forEach(element => {
+    element.addEventListener("click", () => {
+      showDetails(Number(element.dataset.id));
+    });
+  });
+}
+
+function showDetails(id) {
+  const item = recordsCache.find(record => record.id === id);
+  if (!item) return;
+
+  selectedId = id;
+
+  document.getElementById("details").hidden = false;
+
+  document.getElementById("detailContent").innerHTML = `
+    <h3>${escapeHTML(item.title)}</h3>
+    <p><b>Category:</b> ${escapeHTML(item.category)}</p>
+    <p><b>Date:</b> ${escapeHTML(item.date)}</p>
+    <p><b>Error:</b><br>${escapeHTML(item.error)}</p>
+    <p><b>Cause:</b><br>${escapeHTML(item.cause)}</p>
+    <p><b>Troubleshooting steps:</b><br>
+      ${escapeHTML(item.steps).replace(/\n/g, "<br>")}</p>
+    <p><b>Final result:</b><br>${escapeHTML(item.result)}</p>
+    <p><b>Status:</b> ${escapeHTML(item.status)}</p>
+    <p><b>Log file:</b> ${escapeHTML(item.fileName || "No file attached")}</p>
+    ${item.fileText ? `
+      <details>
+        <summary>Read uploaded log</summary>
+        <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHTML(item.fileText)}</pre>
+      </details>` : ""}
+  `;
+
+  document.getElementById("deleteButton").onclick = deleteRecord;
+}
+
+function closeDetails() {
+  document.getElementById("details").hidden = true;
+}
+
+function deleteRecord() {
+  if (!selectedId) return;
+
+  if (!confirm("Are you sure you want to delete this record?")) return;
+
+  const transaction = db.transaction(STORE, "readwrite");
+  transaction.objectStore(STORE).delete(selectedId);
+
+  transaction.oncomplete = function() {
+    closeDetails();
+    loadRecords();
+  };
+}
+
+function backupRecords() {
+  const data = JSON.stringify(recordsCache, null, 2);
+  const blob = new Blob([data], {type: "application/json"});
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "IT-Support-Backup.json";
+  link.click();
+
+  URL.revokeObjectURL(url);
+}
+
+document.getElementById("search")
+  .addEventListener("input", displayRecords);
+
+document.getElementById("filter")
+  .addEventListener("change", displayRecords);
+
+</script>
+
+</body>
+  </html>
+  
